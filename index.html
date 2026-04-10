@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>LC Stats</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: monospace; background: #0d0d0d; color: #e0e0e0; padding: 32px 24px; max-width: 780px; margin: auto; }
+  h1 { font-size: 20px; color: #f5a623; margin-bottom: 4px; }
+  p  { font-size: 12px; color: #555; margin-bottom: 24px; }
+  textarea { width: 100%; background: #141414; border: 1px solid #2a2a2a; color: #e0e0e0; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 6px; resize: vertical; min-height: 90px; outline: none; }
+  textarea:focus { border-color: #f5a623; }
+  .btns { display: flex; gap: 8px; margin: 10px 0 20px; flex-wrap: wrap; }
+  button { font-family: monospace; font-size: 12px; padding: 8px 16px; border-radius: 5px; border: none; cursor: pointer; transition: opacity 0.2s; }
+  button:hover { opacity: 0.8; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-fetch { background: #f5a623; color: #000; font-weight: bold; }
+  .btn-csv   { background: #1e3a2f; color: #00d4aa; border: 1px solid #00d4aa44; }
+  .btn-pdf   { background: #2a1a2a; color: #e84393; border: 1px solid #e8439344; }
+  .btn-clear { background: #1a1a1a; color: #555; border: 1px solid #2a2a2a; }
+  #msg { font-size: 12px; margin-bottom: 16px; padding: 8px 12px; border-radius: 5px; display: none; }
+  #msg.err  { background: #2a0a0a; color: #ff4b6e; border: 1px solid #ff4b6e44; display: block; }
+  #msg.info { background: #1a1a0a; color: #f5a623; border: 1px solid #f5a62344; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: right; padding: 8px 12px; color: #555; font-size: 11px; text-transform: uppercase; border-bottom: 1px solid #2a2a2a; cursor: pointer; }
+  th:first-child { text-align: left; }
+  th:hover { color: #f5a623; }
+  td { padding: 10px 12px; text-align: right; border-bottom: 1px solid #1a1a1a; }
+  td:first-child { text-align: left; color: #f5a623; }
+  tr:hover td { background: #141414; }
+  .easy   { color: #00d4aa; }
+  .medium { color: #f5a623; }
+  .hard   { color: #ff4b6e; }
+  .total  { color: #e84393; font-weight: bold; }
+  .na     { color: #333; }
+  #results { display: none; }
+</style>
+</head>
+<body>
+
+<h1>LC Stats Tracker</h1>
+<p>// one username per line</p>
+
+<textarea id="input" placeholder="tourist&#10;neal_wu&#10;jiangly"></textarea>
+
+<div class="btns">
+  <button class="btn-fetch" id="fetchBtn" onclick="fetchStats()">Fetch Stats</button>
+  <button class="btn-csv"   onclick="downloadCSV()">↓ CSV</button>
+  <button class="btn-pdf"   onclick="downloadPDF()">↓ PDF</button>
+  <button class="btn-clear" onclick="clearAll()">Clear</button>
+</div>
+
+<div id="msg"></div>
+
+<div id="results">
+  <table>
+    <thead>
+      <tr>
+        <th onclick="sort('username')">#  Username</th>
+        <th onclick="sort('easy')">Easy</th>
+        <th onclick="sort('medium')">Medium</th>
+        <th onclick="sort('hard')">Hard</th>
+        <th onclick="sort('total')">Total</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<script>
+  let data = [], sortKey = 'total', sortAsc = false;
+
+  async function fetchStats() {
+    const users = document.getElementById('input').value.trim().split('\n').map(u => u.trim()).filter(Boolean);
+    if (!users.length) return showMsg('err', 'no usernames entered');
+    document.getElementById('fetchBtn').disabled = true;
+    showMsg('info', 'fetching...');
+    try {
+      const res = await fetch('http://localhost:5000/stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ usernames: users })
+      });
+      if (!res.ok) throw new Error();
+      data = await res.json();
+      hideMsg();
+      render();
+    } catch {
+      showMsg('err', 'cannot connect to localhost:5000 — is app.py running?');
+    } finally {
+      document.getElementById('fetchBtn').disabled = false;
+    }
+  }
+
+  function render() {
+    const sorted = [...data].sort((a, b) => {
+      const av = typeof a[sortKey] === 'number' ? a[sortKey] : -1;
+      const bv = typeof b[sortKey] === 'number' ? b[sortKey] : -1;
+      return sortAsc ? av - bv : bv - av;
+    });
+    document.getElementById('tbody').innerHTML = sorted.map((u, i) => {
+      const n = typeof u.total === 'number';
+      return `<tr>
+        <td>${i+1}. ${u.username}</td>
+        <td class="${n?'easy':'na'}">${n ? u.easy : 'N/A'}</td>
+        <td class="${n?'medium':'na'}">${n ? u.medium : 'N/A'}</td>
+        <td class="${n?'hard':'na'}">${n ? u.hard : 'N/A'}</td>
+        <td class="${n?'total':'na'}">${n ? u.total : 'N/A'}</td>
+      </tr>`;
+    }).join('');
+    document.getElementById('results').style.display = 'block';
+  }
+
+  function sort(key) {
+    sortAsc = sortKey === key ? !sortAsc : false;
+    sortKey = key;
+    render();
+  }
+
+  function downloadCSV() {
+    if (!data.length) return showMsg('err', 'no data to export');
+    const rows = [['Username','Easy','Medium','Hard','Total'], ...data.map(u => [u.username, u.easy, u.medium, u.hard, u.total])];
+    const csv = rows.map(r => r.join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    a.download = 'lc_stats.csv';
+    a.click();
+  }
+
+  function downloadPDF() {
+    if (!data.length) return showMsg('err', 'no data to export');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFontSize(16); doc.setTextColor(245, 166, 35);
+    doc.text('LC Stats', 14, 18);
+    doc.setFontSize(9); doc.setTextColor(150, 150, 150);
+    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 25);
+    const headers = ['#', 'Username', 'Easy', 'Medium', 'Hard', 'Total'];
+    const rows = data.map((u, i) => [i+1, u.username, u.easy, u.medium, u.hard, u.total]);
+    let y = 35;
+    doc.setFontSize(9); doc.setTextColor(100, 100, 100);
+    [14, 24, 80, 110, 140, 165].forEach((x, i) => doc.text(headers[i], x, y));
+    y += 4; doc.setDrawColor(50, 50, 50); doc.line(14, y, 196, y); y += 6;
+    doc.setTextColor(220, 220, 220);
+    rows.forEach(r => {
+      [14, 24, 80, 110, 140, 165].forEach((x, i) => doc.text(String(r[i]), x, y));
+      y += 7;
+      if (y > 270) { doc.addPage(); y = 20; }
+    });
+    doc.save('lc_stats.pdf');
+  }
+
+  function showMsg(type, text) {
+    const el = document.getElementById('msg');
+    el.className = type; el.textContent = '// ' + text;
+  }
+  function hideMsg() {
+    const el = document.getElementById('msg');
+    el.className = ''; el.style.display = 'none';
+  }
+  function clearAll() {
+    document.getElementById('input').value = '';
+    hideMsg();
+    data = [];
+    document.getElementById('results').style.display = 'none';
+  }
+</script>
+</body>
+</html>
